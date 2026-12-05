@@ -2,6 +2,7 @@ services:
   - type: web
     name: paradise-after-dark-ticketing
     runtime: node
+    rootDir: paradise-after-dark-ticketing
     plan: starter
     buildCommand: npm install && npm run install:all && npm run build
     startCommand: npm start
