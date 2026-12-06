@@ -14,10 +14,15 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const app = express();
+<<<<<<< HEAD
 
 // Render reverse proxy configuration
 app.set('trust proxy', 1);
 
+=======
+// Render runs the app behind one trusted reverse proxy. Keep this before rateLimit().
+app.set('trust proxy', 1);
+>>>>>>> dbebf78 (Ticketing QR)
 const PORT = Number(process.env.PORT || 4000);
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 
@@ -109,6 +114,7 @@ const safeEqual = (a, b) => {
   return aa.length === bb.length &&
     crypto.timingSafeEqual(aa, bb);
 };
+<<<<<<< HEAD
 
 // Generate secure QR ticket token
 async function makeTicketToken(ticketId) {
@@ -125,6 +131,10 @@ async function makeTicketToken(ticketId) {
     .setIssuer('paradise-after-dark')
     .setExpirationTime(expiry)
     .sign(secret);
+=======
+async function makeBookingToken(bookingId) {
+  return new SignJWT({ bookingId, purpose: 'booking-entry' }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setIssuer('paradise-after-dark').setExpirationTime(Math.floor(Date.parse('2027-02-01T00:00:00Z') / 1000)).sign(secret);
+>>>>>>> dbebf78 (Ticketing QR)
 }
 
 function requireAdmin(req, res, next) {
@@ -143,6 +153,7 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+<<<<<<< HEAD
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, c => ({
     '&': '&amp;',
@@ -164,6 +175,48 @@ async function sendTicketEmail(booking, ticketRows) {
 
   for (const ticket of ticketRows) {
     const token = await makeTicketToken(ticket.id);
+=======
+async function sendTicketEmail(booking) {
+  if (!configuredMailer) return { sent: false, reason: 'SendGrid is not configured yet.' };
+
+  // Exactly ONE QR is generated for the complete booking, regardless of quantity.
+  const token = await makeBookingToken(booking.id);
+  const qrPng = await QRCode.toBuffer(token, { width: 420, margin: 2, errorCorrectionLevel: 'H' });
+  const contentId = `booking-qr-${booking.id}`;
+  const attachments = [{
+    content: qrPng.toString('base64'),
+    filename: `${booking.id}-entry-qr.png`,
+    type: 'image/png',
+    disposition: 'inline',
+    content_id: contentId
+  }];
+
+  const html = `<div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;color:#172033">
+    <div style="background:#10172a;padding:30px;border-radius:16px;color:white;text-align:center">
+      <p style="letter-spacing:4px;color:#65e6d0">ANJANI ENTERTAINMENTS</p>
+      <h1 style="margin:8px 0">${escapeHtml(EVENT_NAME)}</h1>
+      <p>Your booking is confirmed</p>
+    </div>
+    <p>Hi ${escapeHtml(booking.customer_name)},</p>
+    <p>Your booking includes <b>${booking.quantity} ${booking.quantity === 1 ? 'ticket' : 'tickets'}</b>. Show this single QR code at the entrance. It admits the complete group in this booking together.</p>
+    <p><b>Event:</b> ${escapeHtml(EVENT_NAME)}<br/>
+    <b>Date:</b> ${escapeHtml(EVENT_DATE)}<br/>
+    <b>Venue:</b> ${escapeHtml(EVENT_VENUE)}<br/>
+    <b>Booking ID:</b> ${escapeHtml(booking.id)}<br/>
+    <b>Total tickets:</b> ${booking.quantity}</p>
+    <div style="text-align:center;margin:26px auto;padding:18px;border:1px solid #d7dce5;border-radius:14px;max-width:330px">
+      <h2 style="margin:0 0 12px">${booking.quantity} ${booking.quantity === 1 ? 'TICKET' : 'TICKETS'}</h2>
+      <img alt="Single booking entry QR code" width="280" height="280" src="cid:${contentId}" style="display:block;margin:auto;max-width:100%"/>
+      <p style="font-size:12px;color:#555;margin-bottom:0">One QR for the complete booking · One-time entry</p>
+    </div>
+    <p style="color:#687386;font-size:12px">Keep this email ready at the entrance. This QR can be used only once. All guests in this booking should enter together.</p>
+  </div>`;
+
+  await sgMail.send({ to: booking.email, from: process.env.SENDGRID_FROM_EMAIL, subject: `Your ${EVENT_NAME} entry QR – ${booking.id}`, html, attachments });
+  return { sent: true };
+}
+function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+>>>>>>> dbebf78 (Ticketing QR)
 
     const qrPng = await QRCode.toBuffer(token, {
       width: 320,
@@ -355,6 +408,7 @@ app.post('/api/bookings', async (req, res) => {
     });
 
     transaction();
+<<<<<<< HEAD
 
     let emailSent = false;
 
@@ -394,6 +448,13 @@ app.post('/api/bookings', async (req, res) => {
       error: 'Could not complete booking. Please try again.'
     });
   }
+=======
+    let emailResult;
+    try { emailResult = await sendTicketEmail(booking); db.prepare('UPDATE bookings SET email_status=? WHERE id=?').run(emailResult.sent ? 'sent' : 'not_configured', booking.id); }
+    catch (e) { console.error('Ticket email error:', e?.response?.body || e.message); emailResult = { sent: false, reason: 'Booking saved, but email delivery failed. Contact the organiser with your booking ID.' }; db.prepare('UPDATE bookings SET email_status=? WHERE id=?').run('failed', booking.id); }
+    res.status(201).json({ bookingId: booking.id, quantity: qty, emailSent: emailResult.sent, emailMessage: emailResult.sent ? 'Your single booking QR has been emailed.' : emailResult.reason });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not complete booking. Please try again.' }); }
+>>>>>>> dbebf78 (Ticketing QR)
 });
 
 // Admin login
@@ -466,6 +527,7 @@ app.get('/api/admin/bookings', requireAdmin, (_req, res) => {
 app.post('/api/admin/verify', requireAdmin, async (req, res) => {
   try {
     const { qr } = req.body || {};
+<<<<<<< HEAD
 
     if (
       !qr ||
@@ -575,6 +637,77 @@ app.post('/api/admin/verify', requireAdmin, async (req, res) => {
     res.status(500).json({
       error: 'Could not verify ticket.'
     });
+=======
+    if (!qr || typeof qr !== 'string' || qr.length > 5000) {
+      return res.status(400).json({ valid: false, result: 'INVALID', message: 'QR data is missing or invalid.' });
+    }
+
+    let payload;
+    try {
+      ({ payload } = await jwtVerify(qr, secret, { issuer: 'paradise-after-dark' }));
+    } catch {
+      return res.status(400).json({ valid: false, result: 'INVALID', message: 'This QR code is not valid for this event.' });
+    }
+
+    // New format: one QR represents the entire booking and all its tickets.
+    if (payload.purpose === 'booking-entry' && payload.bookingId) {
+      const booking = db.prepare(`SELECT id, customer_name, email, quantity FROM bookings WHERE id=?`).get(payload.bookingId);
+      if (!booking) return res.status(404).json({ valid: false, result: 'INVALID', message: 'Booking not found.' });
+
+      const counts = db.prepare(`SELECT
+        COUNT(*) AS total,
+        SUM(CASE WHEN status='used' THEN 1 ELSE 0 END) AS checkedIn
+        FROM tickets WHERE booking_id=?`).get(booking.id);
+      const checkedIn = Number(counts.checkedIn || 0);
+      const total = Number(counts.total || 0);
+      const ticketInfo = {
+        bookingId: booking.id,
+        customerName: booking.customer_name,
+        quantity: booking.quantity,
+        checkedInCount: checkedIn,
+        totalTickets: total
+      };
+
+      if (total !== Number(booking.quantity)) {
+        return res.status(409).json({ valid: false, result: 'INVALID', message: 'Booking ticket records do not match. Please contact the event organiser.', ticket: ticketInfo });
+      }
+      if (checkedIn > 0) {
+        return res.status(409).json({ valid: false, result: 'ALREADY_USED', message: checkedIn === total ? 'This booking QR has already been scanned. Entry was already recorded for this group.' : `This booking has already had ${checkedIn} of ${total} tickets checked in. Do not admit the group again using this QR.`, ticket: ticketInfo });
+      }
+
+      const checkInBooking = db.transaction(() => {
+        const now = new Date().toISOString();
+        const staff = String(req.headers['x-admin-name'] || 'Venue team').slice(0, 80);
+        const result = db.prepare("UPDATE tickets SET status='used', checked_in_at=?, checked_in_by=? WHERE booking_id=? AND status='valid'").run(now, staff, booking.id);
+        return { changes: result.changes, checkedInAt: now };
+      });
+      const result = checkInBooking();
+      if (result.changes !== total) {
+        const latest = db.prepare("SELECT COUNT(*) AS n FROM tickets WHERE booking_id=? AND status='used'").get(booking.id).n;
+        return res.status(409).json({ valid: false, result: 'ALREADY_USED', message: 'This booking has already been checked in or is being checked in by another staff member.', ticket: { ...ticketInfo, checkedInCount: latest } });
+      }
+
+      return res.json({ valid: true, result: 'ACCEPTED', message: `Entry approved for all ${booking.quantity} tickets in this booking.`, ticket: { ...ticketInfo, checkedInCount: total, checkedInAt: result.checkedInAt } });
+    }
+
+    // Backward compatibility: previously issued individual-ticket QR codes still work.
+    if (payload.purpose === 'venue-entry' && payload.ticketId) {
+      const ticket = db.prepare(`SELECT t.id,t.status,t.checked_in_at,b.customer_name,b.email,b.id AS booking_id,b.quantity
+        FROM tickets t JOIN bookings b ON b.id=t.booking_id WHERE t.id=?`).get(payload.ticketId);
+      if (!ticket) return res.status(404).json({ valid: false, result: 'INVALID', message: 'Ticket not found.' });
+      const ticketInfo = { ticketId: ticket.id, customerName: ticket.customer_name, bookingId: ticket.booking_id, quantity: ticket.quantity, checkedInCount: ticket.status === 'used' ? 1 : 0 };
+      if (ticket.status === 'used') return res.status(409).json({ valid: false, result: 'ALREADY_USED', message: 'This individual ticket has already been scanned.', ticket: { ...ticketInfo, checkedInAt: ticket.checked_in_at } });
+      const update = db.prepare("UPDATE tickets SET status='used', checked_in_at=?, checked_in_by=? WHERE id=? AND status='valid'");
+      const result = update.run(new Date().toISOString(), String(req.headers['x-admin-name'] || 'Venue team').slice(0,80), ticket.id);
+      if (result.changes !== 1) return res.status(409).json({ valid: false, result: 'ALREADY_USED', message: 'This individual ticket has already been scanned.', ticket: ticketInfo });
+      return res.json({ valid: true, result: 'ACCEPTED', message: 'Valid individual ticket. Entry approved.', ticket: ticketInfo });
+    }
+
+    return res.status(400).json({ valid: false, result: 'INVALID', message: 'This QR code is not a valid booking entry QR.' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ valid: false, result: 'ERROR', message: 'Could not verify ticket.' });
+>>>>>>> dbebf78 (Ticketing QR)
   }
 });
 
